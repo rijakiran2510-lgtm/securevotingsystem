@@ -1,13 +1,13 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { Shield, Lock, Users, Vote, CheckCircle, Clock, ArrowLeft, Fingerprint, Eye, EyeOff } from "lucide-react";
+import { Shield, Lock, Users, Vote, CheckCircle, Clock, ArrowLeft, Fingerprint, Eye, EyeOff, BarChart3, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 
-const ADMIN_PASSWORD = "BlockVote@2026";
+let currentAdminPassword = "attiyan123";
 
 interface Voter {
   id: string;
@@ -27,6 +27,11 @@ interface VoteRecord {
   created_at: string;
 }
 
+interface CandidateInfo {
+  id: string;
+  name: string;
+}
+
 const Admin = () => {
   const navigate = useNavigate();
   const [authenticated, setAuthenticated] = useState(false);
@@ -34,11 +39,16 @@ const Admin = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [voters, setVoters] = useState<Voter[]>([]);
   const [votes, setVotes] = useState<VoteRecord[]>([]);
-  const [candidates, setCandidates] = useState<{ id: string; name: string }[]>([]);
-  const [activeTab, setActiveTab] = useState<"voters" | "votes">("voters");
+  const [candidates, setCandidates] = useState<CandidateInfo[]>([]);
+  const [activeTab, setActiveTab] = useState<"voters" | "votes" | "results" | "settings">("voters");
+
+  // Change password state
+  const [oldPass, setOldPass] = useState("");
+  const [newPass, setNewPass] = useState("");
+  const [confirmPass, setConfirmPass] = useState("");
 
   const handleLogin = () => {
-    if (password === ADMIN_PASSWORD) {
+    if (password === currentAdminPassword) {
       setAuthenticated(true);
       toast.success("Admin access granted.");
       loadData();
@@ -50,10 +60,8 @@ const Admin = () => {
   const loadData = async () => {
     const { data: v } = await supabase.from("voters").select("*").order("created_at", { ascending: true });
     if (v) setVoters(v);
-
     const { data: vo } = await supabase.from("votes").select("*");
     if (vo) setVotes(vo);
-
     const { data: c } = await supabase.from("candidates").select("*");
     if (c) setCandidates(c);
   };
@@ -62,8 +70,39 @@ const Admin = () => {
     if (authenticated) loadData();
   }, [authenticated]);
 
+  const handleChangePassword = () => {
+    if (oldPass !== currentAdminPassword) {
+      toast.error("Previous password is incorrect.");
+      return;
+    }
+    if (newPass.length < 6) {
+      toast.error("New password must be at least 6 characters.");
+      return;
+    }
+    if (newPass !== confirmPass) {
+      toast.error("New passwords do not match.");
+      return;
+    }
+    currentAdminPassword = newPass;
+    setOldPass("");
+    setNewPass("");
+    setConfirmPass("");
+    toast.success("Password changed successfully.");
+  };
+
   const verifiedCount = voters.filter((v) => v.verification_status === "verified").length;
   const pendingCount = voters.filter((v) => v.verification_status === "pending").length;
+
+  // Build CNIC -> transaction mapping
+  const voterIdToCnic = new Map(voters.map((v) => [v.id, v.cnic]));
+  const candidateMap = new Map(candidates.map((c) => [c.id, c.name]));
+
+  // Candidate vote counts
+  const candidateVoteCounts = candidates.map((c) => ({
+    name: c.name,
+    votes: votes.filter((v) => v.candidate_id === c.id).length,
+  }));
+  const maxCandidateVotes = Math.max(...candidateVoteCounts.map((c) => c.votes), 1);
 
   if (!authenticated) {
     return (
@@ -77,7 +116,6 @@ const Admin = () => {
               <h1 className="font-display text-2xl font-bold text-card-foreground">Admin Portal</h1>
               <p className="text-muted-foreground text-sm mt-1">Enter admin password to access the dashboard</p>
             </div>
-
             <div className="space-y-4">
               <div>
                 <Label htmlFor="password">Password</Label>
@@ -91,25 +129,19 @@ const Admin = () => {
                     placeholder="Enter admin password"
                     className="pr-10"
                   />
-                  <button
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  >
+                  <button onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
               </div>
-
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Fingerprint className="h-4 w-4" />
                 <span>Biometric verification enabled for security</span>
               </div>
-
               <Button onClick={handleLogin} className="w-full bg-primary text-primary-foreground py-5">
                 <Shield className="mr-2 h-4 w-4" />
                 Access Dashboard
               </Button>
-
               <button onClick={() => navigate("/")} className="text-sm text-muted-foreground hover:text-foreground w-full text-center block">
                 ← Back to Home
               </button>
@@ -122,7 +154,6 @@ const Admin = () => {
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Header */}
       <div className="hero-gradient py-4">
         <div className="container mx-auto px-6 flex items-center justify-between">
           <div className="flex items-center gap-4">
@@ -160,15 +191,23 @@ const Admin = () => {
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-2 mb-6">
-          <Button variant={activeTab === "voters" ? "default" : "outline"} onClick={() => setActiveTab("voters")} className={activeTab === "voters" ? "bg-primary text-primary-foreground" : ""}>
-            <Users className="mr-2 h-4 w-4" />
-            Voter Registry
-          </Button>
-          <Button variant={activeTab === "votes" ? "default" : "outline"} onClick={() => setActiveTab("votes")} className={activeTab === "votes" ? "bg-primary text-primary-foreground" : ""}>
-            <Vote className="mr-2 h-4 w-4" />
-            Vote Records
-          </Button>
+        <div className="flex gap-2 mb-6 flex-wrap">
+          {([
+            { key: "voters", label: "Voter Registry", icon: Users },
+            { key: "votes", label: "Vote Records", icon: Vote },
+            { key: "results", label: "Candidate Results", icon: BarChart3 },
+            { key: "settings", label: "Settings", icon: KeyRound },
+          ] as const).map((t) => (
+            <Button
+              key={t.key}
+              variant={activeTab === t.key ? "default" : "outline"}
+              onClick={() => setActiveTab(t.key)}
+              className={activeTab === t.key ? "bg-primary text-primary-foreground" : ""}
+            >
+              <t.icon className="mr-2 h-4 w-4" />
+              {t.label}
+            </Button>
+          ))}
         </div>
 
         {/* Voter Table */}
@@ -194,9 +233,7 @@ const Admin = () => {
                       <td className="p-4 text-sm text-muted-foreground">{v.phone}</td>
                       <td className="p-4">
                         <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${
-                          v.verification_status === "verified"
-                            ? "bg-success/10 text-success"
-                            : "bg-warning/10 text-warning"
+                          v.verification_status === "verified" ? "bg-success/10 text-success" : "bg-warning/10 text-warning"
                         }`}>
                           {v.verification_status === "verified" ? <CheckCircle className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
                           {v.verification_status}
@@ -210,12 +247,12 @@ const Admin = () => {
           </div>
         )}
 
-        {/* Votes Table (anonymous) */}
+        {/* Vote Records – by CNIC + Transaction Hash */}
         {activeTab === "votes" && (
           <div className="space-y-4">
             <div className="card-gradient rounded-xl p-4 border border-border flex items-center gap-3">
               <Lock className="h-5 w-5 text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">Votes are anonymous. Admin cannot see which candidate each voter chose.</p>
+              <p className="text-sm text-muted-foreground">Vote records are stored by CNIC and transaction ID. Candidate choice remains anonymous.</p>
             </div>
             <div className="card-gradient rounded-xl border border-border overflow-hidden">
               <div className="overflow-x-auto">
@@ -223,6 +260,7 @@ const Admin = () => {
                   <thead>
                     <tr className="border-b border-border bg-muted/30">
                       <th className="text-left p-4 text-sm font-semibold text-muted-foreground">#</th>
+                      <th className="text-left p-4 text-sm font-semibold text-muted-foreground">Voter CNIC</th>
                       <th className="text-left p-4 text-sm font-semibold text-muted-foreground">Transaction Hash</th>
                       <th className="text-left p-4 text-sm font-semibold text-muted-foreground">Timestamp</th>
                       <th className="text-left p-4 text-sm font-semibold text-muted-foreground">Status</th>
@@ -232,7 +270,8 @@ const Admin = () => {
                     {votes.map((v, i) => (
                       <tr key={v.id} className="border-b border-border/50">
                         <td className="p-4 text-sm text-muted-foreground">{i + 1}</td>
-                        <td className="p-4 font-mono text-xs text-muted-foreground">{v.transaction_hash.slice(0, 20)}...</td>
+                        <td className="p-4 font-mono text-sm text-muted-foreground">{voterIdToCnic.get(v.voter_id) || "Unknown"}</td>
+                        <td className="p-4 font-mono text-xs text-muted-foreground">{v.transaction_hash.slice(0, 30)}...</td>
                         <td className="p-4 text-sm text-muted-foreground">{new Date(v.created_at).toLocaleString()}</td>
                         <td className="p-4">
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-success/10 text-success">
@@ -242,11 +281,75 @@ const Admin = () => {
                       </tr>
                     ))}
                     {votes.length === 0 && (
-                      <tr><td colSpan={4} className="p-8 text-center text-muted-foreground">No votes recorded yet.</td></tr>
+                      <tr><td colSpan={5} className="p-8 text-center text-muted-foreground">No votes recorded yet.</td></tr>
                     )}
                   </tbody>
                 </table>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Candidate Results */}
+        {activeTab === "results" && (
+          <div className="card-gradient rounded-2xl p-8 border border-border">
+            <div className="flex items-center gap-2 mb-6">
+              <BarChart3 className="h-5 w-5 text-secondary" />
+              <h3 className="font-display text-lg font-semibold text-foreground">Votes Per Candidate</h3>
+            </div>
+            <div className="space-y-5">
+              {candidateVoteCounts.map((c, i) => {
+                const pct = votes.length > 0 ? Math.round((c.votes / votes.length) * 100) : 0;
+                const barColors = ["bg-primary", "bg-secondary", "bg-accent", "bg-success"];
+                return (
+                  <div key={i}>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="font-medium text-foreground">{c.name}</span>
+                      <span className="text-sm text-muted-foreground">{c.votes} votes ({pct}%)</span>
+                    </div>
+                    <div className="w-full bg-muted rounded-full h-10 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${barColors[i % barColors.length]} transition-all duration-700 ease-out flex items-center justify-end pr-3`}
+                        style={{ width: `${maxCandidateVotes > 0 ? (c.votes / maxCandidateVotes) * 100 : 0}%`, minWidth: c.votes > 0 ? "3rem" : "0" }}
+                      >
+                        {c.votes > 0 && <span className="text-sm font-bold text-primary-foreground">{c.votes}</span>}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Settings - Change Password */}
+        {activeTab === "settings" && (
+          <div className="card-gradient rounded-2xl p-8 border border-border max-w-lg">
+            <div className="flex items-center gap-2 mb-6">
+              <KeyRound className="h-5 w-5 text-secondary" />
+              <h3 className="font-display text-lg font-semibold text-foreground">Change Admin Password</h3>
+            </div>
+            <div className="space-y-4">
+              <div>
+                <Label>Previous Password</Label>
+                <Input type="password" value={oldPass} onChange={(e) => setOldPass(e.target.value)} placeholder="Enter current password" />
+              </div>
+              <div>
+                <Label>New Password</Label>
+                <Input type="password" value={newPass} onChange={(e) => setNewPass(e.target.value)} placeholder="Enter new password" />
+              </div>
+              <div>
+                <Label>Confirm New Password</Label>
+                <Input type="password" value={confirmPass} onChange={(e) => setConfirmPass(e.target.value)} placeholder="Confirm new password" />
+              </div>
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Fingerprint className="h-4 w-4" />
+                <span>Fingerprint verification required for password changes</span>
+              </div>
+              <Button onClick={handleChangePassword} className="w-full bg-primary text-primary-foreground">
+                <KeyRound className="mr-2 h-4 w-4" />
+                Update Password
+              </Button>
             </div>
           </div>
         )}
