@@ -217,30 +217,33 @@ const Admin = () => {
               <table className="w-full">
                 <thead>
                   <tr className="border-b border-border bg-muted/30">
-                    <th className="text-left p-4 text-sm font-semibold text-muted-foreground">Name</th>
-                    <th className="text-left p-4 text-sm font-semibold text-muted-foreground">CNIC</th>
-                    <th className="text-left p-4 text-sm font-semibold text-muted-foreground">Email</th>
-                    <th className="text-left p-4 text-sm font-semibold text-muted-foreground">Phone</th>
-                    <th className="text-left p-4 text-sm font-semibold text-muted-foreground">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {voters.map((v) => (
-                    <tr key={v.id} className="border-b border-border/50 hover:bg-muted/20 transition-colors">
-                      <td className="p-4 font-medium text-foreground">{v.name}</td>
-                      <td className="p-4 font-mono text-sm text-muted-foreground">{v.cnic}</td>
-                      <td className="p-4 text-sm text-muted-foreground">{v.email}</td>
-                      <td className="p-4 text-sm text-muted-foreground">{v.phone}</td>
-                      <td className="p-4">
-                        <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${
-                          v.verification_status === "verified" ? "bg-success/10 text-success" : "bg-warning/10 text-warning"
-                        }`}>
-                          {v.verification_status === "verified" ? <CheckCircle className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
-                          {v.verification_status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
+                     <th className="text-left p-4 text-sm font-semibold text-muted-foreground">CNIC</th>
+                     <th className="text-left p-4 text-sm font-semibold text-muted-foreground">Transaction ID</th>
+                     <th className="text-left p-4 text-sm font-semibold text-muted-foreground">Email</th>
+                     <th className="text-left p-4 text-sm font-semibold text-muted-foreground">Phone</th>
+                     <th className="text-left p-4 text-sm font-semibold text-muted-foreground">Status</th>
+                   </tr>
+                 </thead>
+                 <tbody>
+                   {voters.map((v) => {
+                     const voteRecord = votes.find((vo) => vo.voter_id === v.id);
+                     return (
+                       <tr key={v.id} className="border-b border-border/50 hover:bg-muted/20 transition-colors">
+                         <td className="p-4 font-mono text-sm text-muted-foreground">{v.cnic}</td>
+                         <td className="p-4 font-mono text-xs text-muted-foreground">{voteRecord ? voteRecord.transaction_hash.slice(0, 30) + "..." : "—"}</td>
+                         <td className="p-4 text-sm text-muted-foreground">{v.email}</td>
+                         <td className="p-4 text-sm text-muted-foreground">{v.phone}</td>
+                         <td className="p-4">
+                           <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${
+                             v.verification_status === "verified" ? "bg-success/10 text-success" : "bg-warning/10 text-warning"
+                           }`}>
+                             {v.verification_status === "verified" ? <CheckCircle className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
+                             {v.verification_status}
+                           </span>
+                         </td>
+                       </tr>
+                     );
+                   })}
                 </tbody>
               </table>
             </div>
