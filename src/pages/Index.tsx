@@ -1,6 +1,8 @@
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
-import { Shield, Lock, CheckCircle, Vote, Users, Eye, ChevronRight, Blocks, Fingerprint } from "lucide-react";
+import { Shield, Lock, CheckCircle, Vote, Users, Eye, ChevronRight, Blocks, Fingerprint, BarChart3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { supabase } from "@/integrations/supabase/client";
 
 const benefits = [
   { icon: Lock, title: "Tamper-Proof Elections", desc: "Every vote is cryptographically sealed on the blockchain, making fraud impossible." },
@@ -15,7 +17,48 @@ const securityFeatures = [
   { icon: CheckCircle, title: "Zero Manipulation", desc: "Decentralized validation eliminates single points of failure or control." },
 ];
 
+interface CandidateVotes {
+  name: string;
+  votes: number;
+}
+
 const Index = () => {
+  const [totalVotes, setTotalVotes] = useState(0);
+  const [candidateVotes, setCandidateVotes] = useState<CandidateVotes[]>([]);
+  const [totalVoters, setTotalVoters] = useState(0);
+
+  const loadStats = async () => {
+    const { data: candidates } = await supabase.from("candidates").select("*");
+    const { data: votes } = await supabase.from("votes").select("candidate_id");
+    const { count } = await supabase.from("voters").select("*", { count: "exact", head: true });
+
+    setTotalVoters(count || 0);
+    setTotalVotes(votes?.length || 0);
+
+    if (candidates && votes) {
+      const counts = candidates.map((c) => ({
+        name: c.name,
+        votes: votes.filter((v) => v.candidate_id === c.id).length,
+      }));
+      setCandidateVotes(counts);
+    }
+  };
+
+  useEffect(() => {
+    loadStats();
+
+    const channel = supabase
+      .channel("live-votes")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "votes" }, () => {
+        loadStats();
+      })
+      .subscribe();
+
+    return () => { supabase.removeChannel(channel); };
+  }, []);
+
+  const maxVotes = Math.max(...candidateVotes.map((c) => c.votes), 1);
+
   return (
     <div className="min-h-screen">
       {/* Navbar */}
@@ -28,6 +71,7 @@ const Index = () => {
           <div className="hidden md:flex items-center gap-8">
             <a href="#features" className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">Features</a>
             <a href="#security" className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">Security</a>
+            <a href="#live" className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">Live Results</a>
             <Link to="/register">
               <Button variant="outline" size="sm">Register</Button>
             </Link>
@@ -71,6 +115,73 @@ const Index = () => {
                   Admin Dashboard
                 </Button>
               </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Live Blockchain Vote Counter */}
+      <section id="live" className="py-24 bg-background">
+        <div className="container mx-auto px-6">
+          <div className="text-center mb-12">
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-success/10 text-success text-sm font-medium mb-4">
+              <span className="w-2 h-2 rounded-full bg-success animate-pulse" />
+              Live Updates
+            </div>
+            <h2 className="font-display text-4xl font-bold text-foreground mb-4">Real-Time Election Results</h2>
+            <p className="text-muted-foreground text-lg max-w-2xl mx-auto">Watch votes being recorded on the blockchain in real-time. All counts are publicly verifiable.</p>
+          </div>
+
+          {/* Stats row */}
+          <div className="grid grid-cols-3 gap-4 mb-10 max-w-2xl mx-auto">
+            {[
+              { label: "Total Voters", value: totalVoters, icon: Users, color: "text-primary" },
+              { label: "Votes Cast", value: totalVotes, icon: Vote, color: "text-secondary" },
+              { label: "Pending", value: Math.max(totalVoters - totalVotes, 0), icon: Blocks, color: "text-warning" },
+            ].map((s, i) => (
+              <div key={i} className="card-gradient rounded-xl p-5 border border-border text-center">
+                <s.icon className={`h-6 w-6 mx-auto mb-2 ${s.color}`} />
+                <p className="font-display text-3xl font-bold text-foreground">{s.value}</p>
+                <p className="text-xs text-muted-foreground mt-1">{s.label}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* Bar chart */}
+          <div className="card-gradient rounded-2xl p-8 border border-border max-w-3xl mx-auto">
+            <div className="flex items-center gap-2 mb-6">
+              <BarChart3 className="h-5 w-5 text-secondary" />
+              <h3 className="font-display text-lg font-semibold text-foreground">Candidate Results</h3>
+            </div>
+            <div className="space-y-4">
+              {candidateVotes.map((c, i) => {
+                const percentage = totalVotes > 0 ? Math.round((c.votes / totalVotes) * 100) : 0;
+                const barColors = [
+                  "bg-primary",
+                  "bg-secondary",
+                  "bg-accent",
+                  "bg-success",
+                ];
+                return (
+                  <div key={i}>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="font-medium text-foreground">{c.name}</span>
+                      <span className="text-sm text-muted-foreground">{c.votes} votes ({percentage}%)</span>
+                    </div>
+                    <div className="w-full bg-muted rounded-full h-8 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${barColors[i % barColors.length]} transition-all duration-700 ease-out flex items-center justify-end pr-3`}
+                        style={{ width: `${maxVotes > 0 ? (c.votes / maxVotes) * 100 : 0}%`, minWidth: c.votes > 0 ? "2rem" : "0" }}
+                      >
+                        {c.votes > 0 && <span className="text-xs font-bold text-primary-foreground">{c.votes}</span>}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+              {candidateVotes.length === 0 && (
+                <p className="text-center text-muted-foreground py-8">Loading candidates...</p>
+              )}
             </div>
           </div>
         </div>

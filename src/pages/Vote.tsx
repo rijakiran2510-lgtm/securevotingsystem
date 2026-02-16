@@ -20,7 +20,6 @@ const Vote = () => {
   const [selectedCandidate, setSelectedCandidate] = useState<string | null>(null);
   const [hasVoted, setHasVoted] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [txHash, setTxHash] = useState("");
   const [totalVotes, setTotalVotes] = useState(0);
 
   useEffect(() => {
@@ -38,13 +37,11 @@ const Vote = () => {
     const { data: voteCount } = await supabase.from("votes").select("id", { count: "exact" });
     setTotalVotes(voteCount?.length || 0);
 
-    // Check if already voted
     const { data: voter } = await supabase.from("voters").select("id").eq("cnic", voterCnic).single();
     if (voter) {
-      const { data: existingVote } = await supabase.from("votes").select("*").eq("voter_id", voter.id).single();
+      const { data: existingVote } = await supabase.from("votes").select("id").eq("voter_id", voter.id).single();
       if (existingVote) {
         setHasVoted(true);
-        setTxHash(existingVote.transaction_hash);
       }
     }
   };
@@ -76,7 +73,6 @@ const Vote = () => {
         return;
       }
 
-      setTxHash(hash);
       setHasVoted(true);
       setTotalVotes((p) => p + 1);
       toast.success("Your vote has been recorded on the blockchain!");
@@ -91,7 +87,6 @@ const Vote = () => {
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Header */}
       <div className="hero-gradient py-6">
         <div className="container mx-auto px-6 flex items-center justify-between">
           <button onClick={() => navigate("/")} className="flex items-center gap-2 text-primary-foreground/70 hover:text-primary-foreground transition-colors">
@@ -176,9 +171,9 @@ const Vote = () => {
             <p className="text-muted-foreground text-lg mb-8">Your vote has been securely recorded on the blockchain and cannot be altered or removed.</p>
 
             <div className="card-gradient rounded-2xl p-6 border border-border max-w-lg mx-auto mb-8">
-              <h3 className="font-display text-sm font-semibold text-muted-foreground mb-2">Blockchain Transaction Receipt</h3>
-              <p className="font-mono text-xs text-foreground/70 break-all bg-muted/50 p-3 rounded-lg">{txHash}</p>
-              <p className="text-xs text-muted-foreground mt-3">Your identity is not linked to this transaction.</p>
+              <h3 className="font-display text-sm font-semibold text-muted-foreground mb-2">Vote Confirmation</h3>
+              <p className="text-sm text-foreground/70">Your vote is stored securely on the blockchain. The transaction details are kept confidential and can only be viewed by authorized administrators.</p>
+              <p className="text-xs text-muted-foreground mt-3">Your identity is not linked to this transaction publicly.</p>
             </div>
 
             <Button onClick={() => navigate("/")} variant="outline" size="lg">
