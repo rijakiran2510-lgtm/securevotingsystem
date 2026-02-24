@@ -98,6 +98,9 @@ const Vote = () => {
             <span className="font-display font-bold text-primary-foreground">BlockVote</span>
           </div>
           <div className="flex items-center gap-3">
+            <button onClick={() => navigate("/dashboard")} className="glass px-3 py-2 rounded-full text-sm text-primary-foreground font-medium hover:bg-primary-foreground/10 transition-colors">
+              Dashboard
+            </button>
             <div className="glass px-4 py-2 rounded-full flex items-center gap-2">
               <Blocks className="h-4 w-4 text-secondary" />
               <span className="text-sm text-primary-foreground font-medium">{totalVotes} Votes Cast</span>

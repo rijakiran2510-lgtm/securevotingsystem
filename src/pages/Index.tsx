@@ -72,6 +72,9 @@ const Index = () => {
             <a href="#features" className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">Features</a>
             <a href="#security" className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">Security</a>
             <a href="#live" className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">Live Results</a>
+            <Link to="/dashboard">
+              <Button variant="outline" size="sm">Dashboard</Button>
+            </Link>
             <Link to="/register">
               <Button variant="outline" size="sm">Register</Button>
             </Link>
