@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { Shield, Camera, Upload, CheckCircle, AlertCircle, ArrowLeft, ArrowRight, Loader2, Fingerprint } from "lucide-react";
+import { Shield, Camera, Upload, CheckCircle, AlertCircle, ArrowLeft, ArrowRight, Loader2, Fingerprint, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,6 +20,7 @@ const Register = () => {
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [verificationResult, setVerificationResult] = useState<"success" | "failed" | null>(null);
+  const [verificationReason, setVerificationReason] = useState("");
 
   // Form data
   const [name, setName] = useState("");
@@ -56,6 +57,10 @@ const Register = () => {
   const handleIdCardUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      if (file.size > 10 * 1024 * 1024) {
+        toast.error("File too large. Maximum size is 10MB.");
+        return;
+      }
       setIdCardFile(file);
       const reader = new FileReader();
       reader.onload = (ev) => setIdCardImage(ev.target?.result as string);
@@ -112,62 +117,127 @@ const Register = () => {
     if (!VALID_CNICS[cnic]) {
       toast.error("CNIC not found in registered voters database.");
       setVerificationResult("failed");
+      setVerificationReason("Your CNIC is not registered in the eligible voters database.");
       return;
     }
 
     if (VALID_CNICS[cnic].toLowerCase() !== name.trim().toLowerCase()) {
       toast.error("Name does not match the registered CNIC.");
       setVerificationResult("failed");
+      setVerificationReason("The name you entered does not match the name registered with this CNIC.");
       return;
     }
 
     setLoading(true);
     setVerificationResult(null);
+    setVerificationReason("");
 
     try {
-      // Upload images to storage
+      // Upload images to persistent storage
       const timestamp = Date.now();
-      const idCardPath = `id-cards/${timestamp}-${cnic.replace(/-/g, "")}.jpg`;
-      const selfiePath = `selfies/${timestamp}-${cnic.replace(/-/g, "")}.jpg`;
+      const sanitizedCnic = cnic.replace(/-/g, "");
+      const idCardPath = `id-cards/${timestamp}-${sanitizedCnic}.jpg`;
+      const selfiePath = `selfies/${timestamp}-${sanitizedCnic}.jpg`;
 
       if (idCardFile) {
-        await supabase.storage.from("voter-uploads").upload(idCardPath, idCardFile);
+        const { error: uploadErr } = await supabase.storage.from("voter-uploads").upload(idCardPath, idCardFile);
+        if (uploadErr) console.error("ID card upload error:", uploadErr);
       }
       if (selfieBlob) {
-        await supabase.storage.from("voter-uploads").upload(selfiePath, selfieBlob);
+        const { error: uploadErr } = await supabase.storage.from("voter-uploads").upload(selfiePath, selfieBlob);
+        if (uploadErr) console.error("Selfie upload error:", uploadErr);
       }
 
-      // Call AI face matching
+      // Get public URLs for persistent storage
+      const { data: idCardUrlData } = supabase.storage.from("voter-uploads").getPublicUrl(idCardPath);
+      const { data: selfieUrlData } = supabase.storage.from("voter-uploads").getPublicUrl(selfiePath);
+
+      // Call AI face matching with CNIC number for text verification
       const response = await supabase.functions.invoke("face-match", {
         body: {
           idCardImage: idCardImage,
           selfieImage: selfieImage,
+          cnicNumber: cnic,
         },
       });
 
-      if (response.error) throw new Error(response.error.message);
+      if (response.error) {
+        const errorMsg = response.error.message || "Verification service error";
+        console.error("Face match invocation error:", errorMsg);
+        throw new Error(errorMsg);
+      }
 
       const result = response.data;
-      if (result.match) {
-        setVerificationResult("success");
-        toast.success("Face verification successful! Identity confirmed.");
 
-        // Update voter status
-        await supabase
+      if (result.error) {
+        console.error("Face match service error:", result.error);
+        setVerificationResult("failed");
+        setVerificationReason(result.error);
+        toast.error(result.error);
+        return;
+      }
+
+      if (result.match && result.cnic_match !== false) {
+        setVerificationResult("success");
+        toast.success("Face and CNIC verification successful! Identity confirmed.");
+
+        // Check if voter already exists
+        const { data: existingVoter } = await supabase
           .from("voters")
-          .update({ verification_status: "verified" })
-          .eq("cnic", cnic);
+          .select("id")
+          .eq("cnic", cnic)
+          .single();
+
+        if (existingVoter) {
+          // Update existing voter
+          await supabase
+            .from("voters")
+            .update({
+              verification_status: "verified",
+              id_card_image_url: idCardUrlData?.publicUrl || null,
+              selfie_url: selfieUrlData?.publicUrl || null,
+            })
+            .eq("cnic", cnic);
+        } else {
+          // Save voter data only after successful verification
+          const { error: insertErr } = await supabase.from("voters").insert({
+            name,
+            cnic,
+            email,
+            phone,
+            verification_status: "verified",
+            id_card_image_url: idCardUrlData?.publicUrl || null,
+            selfie_url: selfieUrlData?.publicUrl || null,
+          });
+          if (insertErr) {
+            console.error("Voter insert error:", insertErr);
+            if (insertErr.code === "23505") {
+              toast.info("You are already registered. Proceeding to vote.");
+            }
+          }
+        }
       } else {
         setVerificationResult("failed");
-        toast.error(result.reason || "Face verification failed. Please try again.");
+        const reasons: string[] = [];
+        if (!result.match) reasons.push("Face does not match the ID card photo.");
+        if (result.cnic_match === false) reasons.push(`CNIC number mismatch. Card shows: ${result.cnic_on_card || "unreadable"}`);
+        const fullReason = reasons.join(" ") + (result.reason ? ` Details: ${result.reason}` : "");
+        setVerificationReason(fullReason);
+        toast.error("Verification failed. " + reasons[0]);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Verification error:", err);
       setVerificationResult("failed");
+      setVerificationReason(err.message || "Verification service error. Please retry.");
       toast.error("Verification service error. Please try again.");
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleRetry = () => {
+    setVerificationResult(null);
+    setVerificationReason("");
   };
 
   const proceedToVote = () => {
@@ -279,12 +349,13 @@ const Register = () => {
         {step === 2 && (
           <div className="animate-fade-in">
             <h2 className="font-display text-3xl font-bold text-foreground mb-2">Identity Verification</h2>
-            <p className="text-muted-foreground mb-8">Upload your CNIC card and take a live selfie for face matching.</p>
+            <p className="text-muted-foreground mb-8">Upload your CNIC card and take a live selfie for face matching. Both are mandatory.</p>
 
             <div className="space-y-8">
               {/* ID Card Upload */}
               <div>
                 <Label className="text-base font-semibold mb-3 block">Step 1: Upload Your CNIC Card Image</Label>
+                <p className="text-xs text-muted-foreground mb-3">Make sure the CNIC number is clearly visible on the card.</p>
                 <div className="border-2 border-dashed border-border rounded-xl p-8 text-center hover:border-secondary/50 transition-colors">
                   {idCardImage ? (
                     <div className="space-y-4">
@@ -307,6 +378,7 @@ const Register = () => {
               {/* Live Selfie */}
               <div>
                 <Label className="text-base font-semibold mb-3 block">Step 2: Take a Live Selfie</Label>
+                <p className="text-xs text-muted-foreground mb-3">Selfie must be taken live. Gallery uploads are not allowed for security.</p>
                 <div className="border-2 border-dashed border-border rounded-xl p-6 text-center">
                   {selfieImage ? (
                     <div className="space-y-4">
@@ -361,8 +433,8 @@ const Register = () => {
         {/* Step 3: Verification */}
         {step === 3 && (
           <div className="animate-fade-in text-center">
-            <h2 className="font-display text-3xl font-bold text-foreground mb-2">Face Verification</h2>
-            <p className="text-muted-foreground mb-8">Our AI will compare your selfie with your CNIC photo.</p>
+            <h2 className="font-display text-3xl font-bold text-foreground mb-2">Face & CNIC Verification</h2>
+            <p className="text-muted-foreground mb-8">Our AI will compare your selfie with your CNIC photo and verify the CNIC number.</p>
 
             <div className="grid grid-cols-2 gap-6 mb-8">
               <div className="card-gradient rounded-xl p-4 border border-border">
@@ -378,14 +450,15 @@ const Register = () => {
             {verificationResult === null && !loading && (
               <Button onClick={verifyFace} size="lg" className="bg-secondary text-secondary-foreground px-12 py-6">
                 <Fingerprint className="mr-2 h-5 w-5" />
-                Start AI Face Verification
+                Start AI Verification
               </Button>
             )}
 
             {loading && (
               <div className="flex flex-col items-center gap-4">
                 <Loader2 className="h-12 w-12 text-secondary animate-spin" />
-                <p className="text-muted-foreground">Analyzing facial features...</p>
+                <p className="text-muted-foreground">Analyzing facial features and CNIC number...</p>
+                <p className="text-xs text-muted-foreground">This may take a few seconds</p>
               </div>
             )}
 
@@ -395,7 +468,7 @@ const Register = () => {
                   <CheckCircle className="h-10 w-10 text-success" />
                 </div>
                 <h3 className="font-display text-2xl font-bold text-success">Identity Verified!</h3>
-                <p className="text-muted-foreground">Your face matches your CNIC. You may now proceed to vote.</p>
+                <p className="text-muted-foreground">Your face matches your CNIC and the CNIC number has been confirmed. You may now proceed to vote.</p>
                 <Button onClick={proceedToVote} size="lg" className="bg-secondary text-secondary-foreground px-12 py-6">
                   Proceed to Vote
                   <ArrowRight className="ml-2 h-5 w-5" />
@@ -408,11 +481,15 @@ const Register = () => {
                 <div className="w-20 h-20 rounded-full bg-destructive/10 flex items-center justify-center mx-auto">
                   <AlertCircle className="h-10 w-10 text-destructive" />
                 </div>
-                <h3 className="font-display text-2xl font-bold text-destructive">Not Verified</h3>
-                <p className="text-muted-foreground">Face verification failed. Please ensure your selfie clearly shows your face and matches your ID card.</p>
+                <h3 className="font-display text-2xl font-bold text-destructive">Verification Failed</h3>
+                <p className="text-muted-foreground max-w-md mx-auto">{verificationReason || "Face verification failed. Please ensure your selfie clearly shows your face and matches your ID card."}</p>
                 <div className="flex gap-4 justify-center">
+                  <Button onClick={handleRetry} className="bg-primary text-primary-foreground">
+                    <RefreshCw className="mr-2 h-4 w-4" />
+                    Retry Verification
+                  </Button>
                   <Button variant="outline" onClick={() => { setVerificationResult(null); setStep(2); }}>
-                    Try Again
+                    Retake Photos
                   </Button>
                 </div>
               </div>
