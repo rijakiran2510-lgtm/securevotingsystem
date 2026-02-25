@@ -7,14 +7,6 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 
-const VALID_CNICS: Record<string, string> = {
-  "35201-1234567-1": "Rija",
-  "35201-2345678-2": "Mahnoor",
-  "35201-3456789-3": "Rehan",
-  "35201-4567890-4": "Saqib",
-  "35201-5678901-5": "Eshal",
-};
-
 const Register = () => {
   const navigate = useNavigate();
   const [step, setStep] = useState(1);
@@ -113,26 +105,34 @@ const Register = () => {
       return;
     }
 
-    // Validate CNIC against registered voters
-    if (!VALID_CNICS[cnic]) {
-      toast.error("CNIC not found in registered voters database.");
-      setVerificationResult("failed");
-      setVerificationReason("Your CNIC is not registered in the eligible voters database.");
-      return;
-    }
-
-    if (VALID_CNICS[cnic].toLowerCase() !== name.trim().toLowerCase()) {
-      toast.error("Name does not match the registered CNIC.");
-      setVerificationResult("failed");
-      setVerificationReason("The name you entered does not match the name registered with this CNIC.");
-      return;
-    }
-
     setLoading(true);
     setVerificationResult(null);
     setVerificationReason("");
 
     try {
+      // Check if CNIC already voted
+      const { data: existingVoter } = await supabase
+        .from("voters")
+        .select("id")
+        .eq("cnic", cnic)
+        .single();
+
+      if (existingVoter) {
+        const { data: existingVote } = await supabase
+          .from("votes")
+          .select("id")
+          .eq("voter_id", existingVoter.id)
+          .single();
+
+        if (existingVote) {
+          setVerificationResult("failed");
+          setVerificationReason("This CNIC has already cast a vote.");
+          toast.error("This CNIC has already cast a vote.");
+          setLoading(false);
+          return;
+        }
+      }
+
       // Upload images to persistent storage
       const timestamp = Date.now();
       const sanitizedCnic = cnic.replace(/-/g, "");
@@ -148,11 +148,10 @@ const Register = () => {
         if (uploadErr) console.error("Selfie upload error:", uploadErr);
       }
 
-      // Get public URLs for persistent storage
       const { data: idCardUrlData } = supabase.storage.from("voter-uploads").getPublicUrl(idCardPath);
       const { data: selfieUrlData } = supabase.storage.from("voter-uploads").getPublicUrl(selfiePath);
 
-      // Call AI face matching with CNIC number for text verification
+      // Call AI face matching
       const response = await supabase.functions.invoke("face-match", {
         body: {
           idCardImage: idCardImage,
@@ -181,15 +180,7 @@ const Register = () => {
         setVerificationResult("success");
         toast.success("Face and CNIC verification successful! Identity confirmed.");
 
-        // Check if voter already exists
-        const { data: existingVoter } = await supabase
-          .from("voters")
-          .select("id")
-          .eq("cnic", cnic)
-          .single();
-
         if (existingVoter) {
-          // Update existing voter
           await supabase
             .from("voters")
             .update({
@@ -199,7 +190,6 @@ const Register = () => {
             })
             .eq("cnic", cnic);
         } else {
-          // Save voter data only after successful verification
           const { error: insertErr } = await supabase.from("voters").insert({
             name,
             cnic,
@@ -304,7 +294,7 @@ const Register = () => {
                   maxLength={15}
                   className={!cnic ? "" : cnicValid ? "border-success" : "border-destructive"}
                 />
-                {cnic && !cnicValid && <p className="text-destructive text-xs mt-1">Format: XXXXX-XXXXXXX-X (15 characters including dashes)</p>}
+                {cnic && !cnicValid && <p className="text-destructive text-xs mt-1">Format: XXXXX-XXXXXXX-X</p>}
               </div>
 
               <div>
@@ -317,11 +307,11 @@ const Register = () => {
                   placeholder="yourname@gmail.com"
                   className={!email ? "" : emailValid ? "border-success" : "border-destructive"}
                 />
-                {email && !emailValid && <p className="text-destructive text-xs mt-1">Enter a valid email with @</p>}
+                {email && !emailValid && <p className="text-destructive text-xs mt-1">Enter a valid email</p>}
               </div>
 
               <div>
-                <Label htmlFor="phone">Phone Number (digits only, 11 digits)</Label>
+                <Label htmlFor="phone">Phone Number (11 digits)</Label>
                 <Input
                   id="phone"
                   value={phone}
@@ -349,13 +339,12 @@ const Register = () => {
         {step === 2 && (
           <div className="animate-fade-in">
             <h2 className="font-display text-3xl font-bold text-foreground mb-2">Identity Verification</h2>
-            <p className="text-muted-foreground mb-8">Upload your CNIC card and take a live selfie for face matching. Both are mandatory.</p>
+            <p className="text-muted-foreground mb-8">Upload your CNIC card and take a live selfie for face matching.</p>
 
             <div className="space-y-8">
-              {/* ID Card Upload */}
               <div>
                 <Label className="text-base font-semibold mb-3 block">Step 1: Upload Your CNIC Card Image</Label>
-                <p className="text-xs text-muted-foreground mb-3">Make sure the CNIC number is clearly visible on the card.</p>
+                <p className="text-xs text-muted-foreground mb-3">Make sure the CNIC number is clearly visible.</p>
                 <div className="border-2 border-dashed border-border rounded-xl p-8 text-center hover:border-secondary/50 transition-colors">
                   {idCardImage ? (
                     <div className="space-y-4">
@@ -375,10 +364,9 @@ const Register = () => {
                 </div>
               </div>
 
-              {/* Live Selfie */}
               <div>
                 <Label className="text-base font-semibold mb-3 block">Step 2: Take a Live Selfie</Label>
-                <p className="text-xs text-muted-foreground mb-3">Selfie must be taken live. Gallery uploads are not allowed for security.</p>
+                <p className="text-xs text-muted-foreground mb-3">Selfie must be taken live for security.</p>
                 <div className="border-2 border-dashed border-border rounded-xl p-6 text-center">
                   {selfieImage ? (
                     <div className="space-y-4">

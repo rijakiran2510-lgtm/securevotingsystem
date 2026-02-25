@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Shield, Lock, Users, Vote, CheckCircle, Clock, ArrowLeft, Fingerprint, Eye, EyeOff, BarChart3, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -31,29 +31,6 @@ interface CandidateInfo {
   name: string;
 }
 
-interface VoterHistoryEntry {
-  cnic: string;
-  transactionHash: string;
-  email: string;
-  phone: string;
-  timestamp: string;
-  candidate: string;
-}
-
-const CANDIDATE_NAMES = ["Attiya", "Ishrat", "Saba", "Mehwish"];
-
-// Generate random CNIC
-const randomCnic = () => {
-  const d = () => Math.floor(Math.random() * 10);
-  return `${d()}${d()}${d()}${d()}${d()}-${d()}${d()}${d()}${d()}${d()}${d()}${d()}-${d()}`;
-};
-const randomHash = () => `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join("")}`;
-const randomEmail = () => {
-  const names = ["voter", "citizen", "user", "member", "person"];
-  return `${names[Math.floor(Math.random() * names.length)]}${Math.floor(Math.random() * 999)}@gmail.com`;
-};
-const randomPhone = () => `03${Math.floor(Math.random() * 10)}${Array.from({ length: 8 }, () => Math.floor(Math.random() * 10)).join("")}`;
-
 const Admin = () => {
   const navigate = useNavigate();
   const [authenticated, setAuthenticated] = useState(false);
@@ -63,17 +40,10 @@ const Admin = () => {
   const [votes, setVotes] = useState<VoteRecord[]>([]);
   const [candidates, setCandidates] = useState<CandidateInfo[]>([]);
   const [activeTab, setActiveTab] = useState<"voters" | "votes" | "results" | "settings">("voters");
-  const [voterHistory, setVoterHistory] = useState<VoterHistoryEntry[]>([]);
 
-  // Change password state
   const [oldPass, setOldPass] = useState("");
   const [newPass, setNewPass] = useState("");
   const [confirmPass, setConfirmPass] = useState("");
-
-  // Simulated vote counts for the graph (monotonic increasing)
-  const [simVoteCounts, setSimVoteCounts] = useState<number[]>(() =>
-    CANDIDATE_NAMES.map(() => Math.floor(Math.random() * 6) + 10)
-  );
 
   const handleLogin = () => {
     if (password === currentAdminPassword) {
@@ -95,39 +65,14 @@ const Admin = () => {
   };
 
   useEffect(() => {
-    if (authenticated) loadData();
-  }, [authenticated]);
-
-  // Simulate vote increases and add voter history
-  useEffect(() => {
     if (!authenticated) return;
-    const interval = setInterval(() => {
-      setSimVoteCounts(prev => {
-        const newCounts = [...prev];
-        const newHistoryEntries: VoterHistoryEntry[] = [];
-
-        prev.forEach((count, i) => {
-          if (Math.random() < 0.3) {
-            newCounts[i] = count + 1;
-            newHistoryEntries.push({
-              cnic: randomCnic(),
-              transactionHash: randomHash(),
-              email: randomEmail(),
-              phone: randomPhone(),
-              timestamp: new Date().toLocaleString(),
-              candidate: CANDIDATE_NAMES[i],
-            });
-          }
-        });
-
-        if (newHistoryEntries.length > 0) {
-          setVoterHistory(h => [...newHistoryEntries, ...h].slice(0, 50));
-        }
-
-        return newCounts;
-      });
-    }, 8000);
-    return () => clearInterval(interval);
+    loadData();
+    const channel = supabase
+      .channel("admin-live")
+      .on("postgres_changes", { event: "*", schema: "public", table: "votes" }, () => loadData())
+      .on("postgres_changes", { event: "*", schema: "public", table: "voters" }, () => loadData())
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
   }, [authenticated]);
 
   const handleChangePassword = () => {
@@ -152,12 +97,17 @@ const Admin = () => {
 
   const verifiedCount = voters.filter((v) => v.verification_status === "verified").length;
   const pendingCount = voters.filter((v) => v.verification_status === "pending").length;
-
   const voterIdToCnic = new Map(voters.map((v) => [v.id, v.cnic]));
   const candidateMap = new Map(candidates.map((c) => [c.id, c.name]));
 
-  const totalSimVotes = simVoteCounts.reduce((a, b) => a + b, 0);
-  const maxSimVotes = Math.max(...simVoteCounts, 1);
+  // Real vote counts per candidate
+  const candidateVoteCounts = candidates.map((c) => ({
+    ...c,
+    votes: votes.filter((v) => v.candidate_id === c.id).length,
+  }));
+  const totalRealVotes = candidateVoteCounts.reduce((a, b) => a + b.votes, 0);
+  const maxRealVotes = Math.max(...candidateVoteCounts.map((c) => c.votes), 1);
+  const barColors = ["bg-primary", "bg-secondary", "bg-accent", "bg-success"];
 
   if (!authenticated) {
     return (
@@ -188,10 +138,6 @@ const Admin = () => {
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
-              </div>
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Fingerprint className="h-4 w-4" />
-                <span>Biometric verification enabled for security</span>
               </div>
               <Button onClick={handleLogin} className="w-full bg-primary text-primary-foreground py-5">
                 <Shield className="mr-2 h-4 w-4" />
@@ -265,7 +211,7 @@ const Admin = () => {
           ))}
         </div>
 
-        {/* Voter Table - no name column */}
+        {/* Voter Registry */}
         {activeTab === "voters" && (
           <div className="card-gradient rounded-xl border border-border overflow-hidden">
             <div className="overflow-x-auto">
@@ -308,12 +254,12 @@ const Admin = () => {
           </div>
         )}
 
-        {/* Vote Records – CNIC + Transaction Hash, no name */}
+        {/* Vote Records */}
         {activeTab === "votes" && (
           <div className="space-y-4">
             <div className="card-gradient rounded-xl p-4 border border-border flex items-center gap-3">
               <Lock className="h-5 w-5 text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">Vote records are stored by CNIC and transaction ID. Candidate choice remains anonymous.</p>
+              <p className="text-sm text-muted-foreground">Vote records are immutable. Candidate choice remains anonymous.</p>
             </div>
             <div className="card-gradient rounded-xl border border-border overflow-hidden">
               <div className="overflow-x-auto">
@@ -348,46 +294,10 @@ const Admin = () => {
                 </table>
               </div>
             </div>
-
-            {/* Random voter history */}
-            {voterHistory.length > 0 && (
-              <div className="card-gradient rounded-xl border border-border overflow-hidden mt-6">
-                <div className="p-4 border-b border-border bg-muted/30">
-                  <h3 className="font-display font-semibold text-foreground flex items-center gap-2">
-                    <BarChart3 className="h-4 w-4 text-secondary" />
-                    Recent Voter Activity (Simulated)
-                  </h3>
-                </div>
-                <div className="overflow-x-auto max-h-96 overflow-y-auto">
-                  <table className="w-full">
-                    <thead className="sticky top-0 bg-card">
-                      <tr className="border-b border-border">
-                        <th className="text-left p-3 text-xs font-semibold text-muted-foreground">CNIC</th>
-                        <th className="text-left p-3 text-xs font-semibold text-muted-foreground">Transaction ID</th>
-                        <th className="text-left p-3 text-xs font-semibold text-muted-foreground">Email</th>
-                        <th className="text-left p-3 text-xs font-semibold text-muted-foreground">Phone</th>
-                        <th className="text-left p-3 text-xs font-semibold text-muted-foreground">Time</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {voterHistory.map((h, i) => (
-                        <tr key={i} className="border-b border-border/30 hover:bg-muted/10">
-                          <td className="p-3 font-mono text-xs text-muted-foreground">{h.cnic}</td>
-                          <td className="p-3 font-mono text-xs text-muted-foreground">{h.transactionHash.slice(0, 24)}...</td>
-                          <td className="p-3 text-xs text-muted-foreground">{h.email}</td>
-                          <td className="p-3 text-xs text-muted-foreground">{h.phone}</td>
-                          <td className="p-3 text-xs text-muted-foreground">{h.timestamp}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
           </div>
         )}
 
-        {/* Candidate Results with simulated graph */}
+        {/* Candidate Results - real data */}
         {activeTab === "results" && (
           <div className="card-gradient rounded-2xl p-8 border border-border">
             <div className="flex items-center gap-2 mb-6">
@@ -398,41 +308,36 @@ const Admin = () => {
                 Live
               </span>
             </div>
-
-            {/* Bar chart */}
             <div className="flex items-end justify-around gap-4 h-52 mb-6 px-4">
-              {CANDIDATE_NAMES.map((name, i) => {
-                const heightPct = maxSimVotes > 0 ? (simVoteCounts[i] / maxSimVotes) * 100 : 0;
-                const barColors = ["bg-primary", "bg-secondary", "bg-accent", "bg-success"];
+              {candidateVoteCounts.map((c, i) => {
+                const heightPct = maxRealVotes > 0 ? (c.votes / maxRealVotes) * 100 : 0;
                 return (
-                  <div key={name} className="flex flex-col items-center flex-1 h-full justify-end">
-                    <span className="text-sm font-bold text-foreground mb-2">{simVoteCounts[i]}</span>
+                  <div key={c.id} className="flex flex-col items-center flex-1 h-full justify-end">
+                    <span className="text-sm font-bold text-foreground mb-2">{c.votes}</span>
                     <div
-                      className={`w-full max-w-[50px] ${barColors[i]} rounded-t-lg transition-all duration-1000 ease-out`}
+                      className={`w-full max-w-[50px] ${barColors[i % barColors.length]} rounded-t-lg transition-all duration-1000 ease-out`}
                       style={{ height: `${Math.max(heightPct, 5)}%` }}
                     />
-                    <span className="text-xs text-muted-foreground mt-2 font-medium">{name}</span>
+                    <span className="text-xs text-muted-foreground mt-2 font-medium">{c.name}</span>
                   </div>
                 );
               })}
             </div>
-
             <div className="space-y-5">
-              {CANDIDATE_NAMES.map((name, i) => {
-                const pct = totalSimVotes > 0 ? Math.round((simVoteCounts[i] / totalSimVotes) * 100) : 0;
-                const barColors = ["bg-primary", "bg-secondary", "bg-accent", "bg-success"];
+              {candidateVoteCounts.map((c, i) => {
+                const pct = totalRealVotes > 0 ? Math.round((c.votes / totalRealVotes) * 100) : 0;
                 return (
-                  <div key={i}>
+                  <div key={c.id}>
                     <div className="flex items-center justify-between mb-1.5">
-                      <span className="font-medium text-foreground">{name}</span>
-                      <span className="text-sm text-muted-foreground">{simVoteCounts[i]} votes ({pct}%)</span>
+                      <span className="font-medium text-foreground">{c.name}</span>
+                      <span className="text-sm text-muted-foreground">{c.votes} votes ({pct}%)</span>
                     </div>
                     <div className="w-full bg-muted rounded-full h-8 overflow-hidden">
                       <div
-                        className={`h-full rounded-full ${barColors[i]} transition-all duration-700 ease-out flex items-center justify-end pr-3`}
-                        style={{ width: `${maxSimVotes > 0 ? (simVoteCounts[i] / maxSimVotes) * 100 : 0}%`, minWidth: simVoteCounts[i] > 0 ? "3rem" : "0" }}
+                        className={`h-full rounded-full ${barColors[i % barColors.length]} transition-all duration-700 ease-out flex items-center justify-end pr-3`}
+                        style={{ width: `${maxRealVotes > 0 ? (c.votes / maxRealVotes) * 100 : 0}%`, minWidth: c.votes > 0 ? "3rem" : "0" }}
                       >
-                        {simVoteCounts[i] > 0 && <span className="text-sm font-bold text-primary-foreground">{simVoteCounts[i]}</span>}
+                        {c.votes > 0 && <span className="text-sm font-bold text-primary-foreground">{c.votes}</span>}
                       </div>
                     </div>
                   </div>
@@ -442,7 +347,7 @@ const Admin = () => {
           </div>
         )}
 
-        {/* Settings - Change Password */}
+        {/* Settings */}
         {activeTab === "settings" && (
           <div className="card-gradient rounded-2xl p-8 border border-border max-w-lg">
             <div className="flex items-center gap-2 mb-6">
@@ -464,7 +369,7 @@ const Admin = () => {
               </div>
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Fingerprint className="h-4 w-4" />
-                <span>Previous password verification required for password changes</span>
+                <span>Previous password verification required</span>
               </div>
               <Button onClick={handleChangePassword} className="w-full bg-primary text-primary-foreground">
                 <KeyRound className="mr-2 h-4 w-4" />
