@@ -210,10 +210,12 @@ const Register = () => {
         setVerificationResult("failed");
         const reasons: string[] = [];
         if (!result.match) reasons.push("Face does not match the ID card photo.");
-        if (result.cnic_match === false) reasons.push(`CNIC number mismatch. Card shows: ${result.cnic_on_card || "unreadable"}`);
+        if (result.cnic_match === false) reasons.push("CNIC verification failed. Please enter the correct CNIC number or upload a clear image of your ID card.");
         const fullReason = reasons.join(" ") + (result.reason ? ` Details: ${result.reason}` : "");
         setVerificationReason(fullReason);
-        toast.error("Verification failed. " + reasons[0]);
+        toast.error(result.cnic_match === false 
+          ? "CNIC verification failed. Please enter the correct CNIC number or upload a clear image of your ID card." 
+          : "Verification failed. " + reasons[0]);
       }
     } catch (err: any) {
       console.error("Verification error:", err);
