@@ -1,18 +1,18 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
-import { Shield, Lock, CheckCircle, Vote, Users, Eye, ChevronRight, Blocks, Fingerprint, BarChart3 } from "lucide-react";
+import { Shield, Lock, CheckCircle, Vote, Users, Eye, ChevronRight, Fingerprint, BarChart3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 
 const benefits = [
-  { icon: Lock, title: "Tamper-Proof Elections", desc: "Every vote is cryptographically sealed on the blockchain, making fraud impossible." },
+  { icon: Lock, title: "Tamper-Proof Elections", desc: "Every vote is cryptographically sealed, making fraud impossible." },
   { icon: Eye, title: "Transparent Results", desc: "Real-time, publicly verifiable vote counts without compromising voter privacy." },
   { icon: Fingerprint, title: "Verified Voters Only", desc: "AI-powered face matching and CNIC verification ensure only eligible citizens vote." },
 ];
 
 const securityFeatures = [
   { icon: Shield, title: "End-to-End Encryption", desc: "All data encrypted in transit and at rest using military-grade protocols." },
-  { icon: Blocks, title: "Immutable Ledger", desc: "Blockchain ensures no vote can ever be altered, deleted, or duplicated." },
+  { icon: Lock, title: "Immutable Records", desc: "Votes are permanently stored and cannot be altered, deleted, or duplicated." },
   { icon: Users, title: "One-Person-One-Vote", desc: "Biometric verification prevents any individual from voting twice." },
   { icon: CheckCircle, title: "Zero Manipulation", desc: "Decentralized validation eliminates single points of failure or control." },
 ];
@@ -46,14 +46,10 @@ const Index = () => {
 
   useEffect(() => {
     loadStats();
-
     const channel = supabase
       .channel("live-votes")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "votes" }, () => {
-        loadStats();
-      })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "votes" }, () => loadStats())
       .subscribe();
-
     return () => { supabase.removeChannel(channel); };
   }, []);
 
@@ -66,7 +62,7 @@ const Index = () => {
         <div className="container mx-auto px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Shield className="h-8 w-8 text-secondary" />
-            <span className="font-display text-xl font-bold text-primary">BlockVote</span>
+            <span className="font-display text-xl font-bold text-primary">Secure Voting System</span>
           </div>
           <div className="hidden md:flex items-center gap-8">
             <a href="#features" className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">Features</a>
@@ -94,15 +90,15 @@ const Index = () => {
         <div className="container mx-auto px-6 relative z-10 pt-20">
           <div className="max-w-3xl mx-auto text-center">
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full glass mb-8 animate-fade-in">
-              <Blocks className="h-4 w-4 text-secondary" />
-              <span className="text-sm font-medium text-primary-foreground/80">Powered by Blockchain Technology</span>
+              <Shield className="h-4 w-4 text-secondary" />
+              <span className="text-sm font-medium text-primary-foreground/80">Powered by Advanced Security Technology</span>
             </div>
             <h1 className="font-display text-5xl md:text-7xl font-bold text-primary-foreground mb-6 animate-fade-in" style={{ animationDelay: "0.1s" }}>
-              Secure Voting Powered by{" "}
-              <span className="text-gradient">Blockchain</span>
+              Secure Voting{" "}
+              <span className="text-gradient">System</span>
             </h1>
             <p className="text-lg md:text-xl text-primary-foreground/70 mb-10 max-w-2xl mx-auto animate-fade-in" style={{ animationDelay: "0.2s" }}>
-              A next-generation digital voting platform ensuring transparency, immutability, and complete voter privacy through cutting-edge blockchain technology.
+              A next-generation digital voting platform ensuring transparency, immutability, and complete voter privacy through cutting-edge security technology.
             </p>
             <div className="flex flex-col sm:flex-row gap-4 justify-center animate-fade-in" style={{ animationDelay: "0.3s" }}>
               <Link to="/register">
@@ -123,7 +119,7 @@ const Index = () => {
         </div>
       </section>
 
-      {/* Live Blockchain Vote Counter */}
+      {/* Live Vote Counter */}
       <section id="live" className="py-24 bg-background">
         <div className="container mx-auto px-6">
           <div className="text-center mb-12">
@@ -132,15 +128,14 @@ const Index = () => {
               Live Updates
             </div>
             <h2 className="font-display text-4xl font-bold text-foreground mb-4">Real-Time Election Results</h2>
-            <p className="text-muted-foreground text-lg max-w-2xl mx-auto">Watch votes being recorded on the blockchain in real-time. All counts are publicly verifiable.</p>
+            <p className="text-muted-foreground text-lg max-w-2xl mx-auto">Watch votes being recorded in real-time. All counts are publicly verifiable.</p>
           </div>
 
-          {/* Stats row */}
           <div className="grid grid-cols-3 gap-4 mb-10 max-w-2xl mx-auto">
             {[
               { label: "Total Voters", value: totalVoters, icon: Users, color: "text-primary" },
               { label: "Votes Cast", value: totalVotes, icon: Vote, color: "text-secondary" },
-              { label: "Pending", value: Math.max(totalVoters - totalVotes, 0), icon: Blocks, color: "text-warning" },
+              { label: "Pending", value: Math.max(totalVoters - totalVotes, 0), icon: Shield, color: "text-warning" },
             ].map((s, i) => (
               <div key={i} className="card-gradient rounded-xl p-5 border border-border text-center">
                 <s.icon className={`h-6 w-6 mx-auto mb-2 ${s.color}`} />
@@ -150,7 +145,6 @@ const Index = () => {
             ))}
           </div>
 
-          {/* Bar chart */}
           <div className="card-gradient rounded-2xl p-8 border border-border max-w-3xl mx-auto">
             <div className="flex items-center gap-2 mb-6">
               <BarChart3 className="h-5 w-5 text-secondary" />
@@ -159,12 +153,7 @@ const Index = () => {
             <div className="space-y-4">
               {candidateVotes.map((c, i) => {
                 const percentage = totalVotes > 0 ? Math.round((c.votes / totalVotes) * 100) : 0;
-                const barColors = [
-                  "bg-primary",
-                  "bg-secondary",
-                  "bg-accent",
-                  "bg-success",
-                ];
+                const barColors = ["bg-primary", "bg-secondary", "bg-accent", "bg-success"];
                 return (
                   <div key={i}>
                     <div className="flex items-center justify-between mb-1.5">
@@ -194,8 +183,8 @@ const Index = () => {
       <section id="features" className="py-24 bg-background">
         <div className="container mx-auto px-6">
           <div className="text-center mb-16">
-            <h2 className="font-display text-4xl font-bold text-foreground mb-4">Why Choose BlockVote?</h2>
-            <p className="text-muted-foreground text-lg max-w-2xl mx-auto">Our platform combines the power of blockchain with advanced AI verification to deliver the most secure voting experience.</p>
+            <h2 className="font-display text-4xl font-bold text-foreground mb-4">Why Choose Our Platform?</h2>
+            <p className="text-muted-foreground text-lg max-w-2xl mx-auto">Our platform combines advanced security with AI verification to deliver the most secure voting experience.</p>
           </div>
           <div className="grid md:grid-cols-3 gap-8">
             {benefits.map((b, i) => (
@@ -234,7 +223,7 @@ const Index = () => {
       <section className="py-20 bg-background">
         <div className="container mx-auto px-6 text-center">
           <h2 className="font-display text-3xl font-bold text-foreground mb-4">Ready to Cast Your Vote?</h2>
-          <p className="text-muted-foreground mb-8 max-w-lg mx-auto">Join millions of citizens in the most secure digital voting experience ever created.</p>
+          <p className="text-muted-foreground mb-8 max-w-lg mx-auto">Join citizens in the most secure digital voting experience ever created.</p>
           <Link to="/register">
             <Button size="lg" className="bg-primary text-primary-foreground px-10 py-6 text-base">
               Get Started Now
@@ -249,9 +238,9 @@ const Index = () => {
         <div className="container mx-auto px-6 text-center">
           <div className="flex items-center justify-center gap-2 mb-4">
             <Shield className="h-5 w-5 text-secondary" />
-            <span className="font-display font-bold text-primary-foreground">BlockVote</span>
+            <span className="font-display font-bold text-primary-foreground">Secure Voting System</span>
           </div>
-          <p className="text-sm text-primary-foreground/40">© 2026 BlockVote. Secure Blockchain Voting Platform. All rights reserved.</p>
+          <p className="text-sm text-primary-foreground/40">© 2026 Secure Voting System. All rights reserved.</p>
         </div>
       </footer>
     </div>

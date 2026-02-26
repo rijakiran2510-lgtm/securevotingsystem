@@ -58,7 +58,7 @@ const Dashboard = () => {
         <div className="container mx-auto px-6 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Shield className="h-6 w-6 text-secondary" />
-            <span className="font-display font-bold text-primary-foreground">BlockVote Dashboard</span>
+            <span className="font-display font-bold text-primary-foreground">Voter Dashboard</span>
           </div>
           <div className="flex items-center gap-3">
             <Link to="/">
