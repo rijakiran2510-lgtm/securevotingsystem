@@ -163,7 +163,7 @@ const Admin = () => {
             </button>
             <div className="flex items-center gap-2">
               <Shield className="h-6 w-6 text-secondary" />
-              <span className="font-display font-bold text-primary-foreground">Admin Dashboard</span>
+              <span className="font-display font-bold text-primary-foreground">Secure Voting Admin</span>
             </div>
           </div>
           <Button variant="outline" size="sm" onClick={() => setAuthenticated(false)} className="border-primary-foreground/20 text-primary-foreground hover:bg-primary-foreground/10">

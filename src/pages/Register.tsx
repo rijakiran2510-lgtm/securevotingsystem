@@ -245,7 +245,7 @@ const Register = () => {
           </button>
           <div className="flex items-center gap-2">
             <Shield className="h-6 w-6 text-secondary" />
-            <span className="font-display font-bold text-primary-foreground">BlockVote</span>
+            <span className="font-display font-bold text-primary-foreground">Secure Voting System</span>
           </div>
         </div>
       </div>

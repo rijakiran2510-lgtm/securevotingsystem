@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Shield, CheckCircle, Vote as VoteIcon, Blocks, ArrowLeft, Loader2 } from "lucide-react";
+import { Shield, CheckCircle, Vote as VoteIcon, ArrowLeft, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -75,7 +75,7 @@ const Vote = () => {
 
       setHasVoted(true);
       setTotalVotes((p) => p + 1);
-      toast.success("Your vote has been recorded on the blockchain!");
+      toast.success("Your vote has been securely recorded!");
     } catch (err: any) {
       toast.error(err.message || "Failed to cast vote.");
     } finally {
@@ -95,14 +95,14 @@ const Vote = () => {
           </button>
           <div className="flex items-center gap-2">
             <Shield className="h-6 w-6 text-secondary" />
-            <span className="font-display font-bold text-primary-foreground">BlockVote</span>
+            <span className="font-display font-bold text-primary-foreground">Secure Voting System</span>
           </div>
           <div className="flex items-center gap-3">
             <button onClick={() => navigate("/dashboard")} className="glass px-3 py-2 rounded-full text-sm text-primary-foreground font-medium hover:bg-primary-foreground/10 transition-colors">
               Dashboard
             </button>
             <div className="glass px-4 py-2 rounded-full flex items-center gap-2">
-              <Blocks className="h-4 w-4 text-secondary" />
+              <Shield className="h-4 w-4 text-secondary" />
               <span className="text-sm text-primary-foreground font-medium">{totalVotes} Votes Cast</span>
             </div>
           </div>
@@ -155,7 +155,7 @@ const Vote = () => {
               {loading ? (
                 <>
                   <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                  Recording on Blockchain...
+                  Recording Vote Securely...
                 </>
               ) : (
                 <>
@@ -171,11 +171,11 @@ const Vote = () => {
               <CheckCircle className="h-12 w-12 text-success" />
             </div>
             <h1 className="font-display text-4xl font-bold text-foreground mb-4">Thank You for Voting!</h1>
-            <p className="text-muted-foreground text-lg mb-8">Your vote has been securely recorded on the blockchain and cannot be altered or removed.</p>
+            <p className="text-muted-foreground text-lg mb-8">Your vote has been securely recorded and cannot be altered or removed.</p>
 
             <div className="card-gradient rounded-2xl p-6 border border-border max-w-lg mx-auto mb-8">
               <h3 className="font-display text-sm font-semibold text-muted-foreground mb-2">Vote Confirmation</h3>
-              <p className="text-sm text-foreground/70">Your vote is stored securely on the blockchain. The transaction details are kept confidential and can only be viewed by authorized administrators.</p>
+              <p className="text-sm text-foreground/70">Your vote is stored securely. The transaction details are kept confidential and can only be viewed by authorized administrators.</p>
               <p className="text-xs text-muted-foreground mt-3">Your identity is not linked to this transaction publicly.</p>
             </div>
 
