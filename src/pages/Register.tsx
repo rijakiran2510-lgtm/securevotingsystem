@@ -186,8 +186,8 @@ const Register = () => {
             .from("voters")
             .update({
               verification_status: "verified",
-              id_card_image_url: idCardUrlData?.publicUrl || null,
-              selfie_url: selfieUrlData?.publicUrl || null,
+              id_card_image_url: idCardStoredPath,
+              selfie_url: selfieStoredPath,
             })
             .eq("cnic", cnic);
         } else {
@@ -197,8 +197,8 @@ const Register = () => {
             email,
             phone,
             verification_status: "verified",
-            id_card_image_url: idCardUrlData?.publicUrl || null,
-            selfie_url: selfieUrlData?.publicUrl || null,
+            id_card_image_url: idCardStoredPath,
+            selfie_url: selfieStoredPath,
           });
           if (insertErr) {
             console.error("Voter insert error:", insertErr);
