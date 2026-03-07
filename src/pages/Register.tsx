@@ -148,8 +148,9 @@ const Register = () => {
         if (uploadErr) console.error("Selfie upload error:", uploadErr);
       }
 
-      const { data: idCardUrlData } = supabase.storage.from("voter-uploads").getPublicUrl(idCardPath);
-      const { data: selfieUrlData } = supabase.storage.from("voter-uploads").getPublicUrl(selfiePath);
+      // Store file paths (bucket is private, no public URLs)
+      const idCardStoredPath = idCardPath;
+      const selfieStoredPath = selfiePath;
 
       // Call AI face matching
       const response = await supabase.functions.invoke("face-match", {
