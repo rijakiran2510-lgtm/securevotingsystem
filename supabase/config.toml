@@ -2,3 +2,18 @@ project_id = "lyavfsxvtopoohrxmnjd"
 
 [functions.face-match]
 verify_jwt = false
+
+[functions.admin-data]
+verify_jwt = false
+
+[functions.admin-signed-url]
+verify_jwt = false
+
+[functions.check-vote-status]
+verify_jwt = false
+
+[functions.public-stats]
+verify_jwt = false
+
+[functions.cast-vote]
+verify_jwt = false

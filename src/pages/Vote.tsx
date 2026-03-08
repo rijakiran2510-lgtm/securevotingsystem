@@ -31,18 +31,19 @@ const Vote = () => {
   }, [voterCnic]);
 
   const loadData = async () => {
-    const { data: candidateData } = await supabase.from("candidates").select("*");
-    if (candidateData) setCandidates(candidateData);
+    // Get public stats (candidates + vote counts) via edge function
+    const { data: stats } = await supabase.functions.invoke("public-stats");
+    if (stats) {
+      setCandidates(stats.candidates?.map((c: any) => ({ id: c.id, name: c.name })) || []);
+      setTotalVotes(stats.totalVotes || 0);
+    }
 
-    const { data: voteCount } = await supabase.from("votes").select("id", { count: "exact" });
-    setTotalVotes(voteCount?.length || 0);
-
-    const { data: voter } = await supabase.from("voters").select("id").eq("cnic", voterCnic).single();
-    if (voter) {
-      const { data: existingVote } = await supabase.from("votes").select("id").eq("voter_id", voter.id).single();
-      if (existingVote) {
-        setHasVoted(true);
-      }
+    // Check if this voter already voted via edge function
+    const { data: status } = await supabase.functions.invoke("check-vote-status", {
+      body: { cnic: voterCnic },
+    });
+    if (status?.hasVoted) {
+      setHasVoted(true);
     }
   };
 
@@ -53,23 +54,15 @@ const Vote = () => {
     }
     setLoading(true);
     try {
-      const { data: voter } = await supabase.from("voters").select("id").eq("cnic", voterCnic).single();
-      if (!voter) throw new Error("Voter not found");
-
-      const hash = `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join("")}`;
-
-      const { error } = await supabase.from("votes").insert({
-        voter_id: voter.id,
-        candidate_id: selectedCandidate,
-        transaction_hash: hash,
+      const { data, error } = await supabase.functions.invoke("cast-vote", {
+        body: { cnic: voterCnic, candidateId: selectedCandidate },
       });
 
-      if (error) {
-        if (error.code === "23505") {
-          toast.error("You have already cast your vote.");
-        } else {
-          throw error;
-        }
+      if (error) throw new Error("Failed to cast vote.");
+
+      if (data?.error) {
+        toast.error(data.error);
+        if (data.error.includes("already")) setHasVoted(true);
         return;
       }
 
@@ -126,9 +119,7 @@ const Vote = () => {
                   key={c.id}
                   onClick={() => setSelectedCandidate(c.id)}
                   className={`card-gradient rounded-2xl p-6 border-2 transition-all duration-300 text-left hover:-translate-y-1 ${
-                    selectedCandidate === c.id
-                      ? "border-secondary glow-accent"
-                      : "border-border hover:border-secondary/30"
+                    selectedCandidate === c.id ? "border-secondary glow-accent" : "border-border hover:border-secondary/30"
                   }`}
                 >
                   <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mb-4">
@@ -138,31 +129,15 @@ const Vote = () => {
                   <p className="text-sm text-muted-foreground mt-1">Candidate for Election</p>
                   {selectedCandidate === c.id && (
                     <div className="mt-3 flex items-center gap-1 text-secondary text-sm font-medium">
-                      <CheckCircle className="h-4 w-4" />
-                      Selected
+                      <CheckCircle className="h-4 w-4" />Selected
                     </div>
                   )}
                 </button>
               ))}
             </div>
 
-            <Button
-              onClick={castVote}
-              disabled={!selectedCandidate || loading}
-              size="lg"
-              className="w-full bg-secondary text-secondary-foreground py-6 text-lg"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                  Recording Vote Securely...
-                </>
-              ) : (
-                <>
-                  <VoteIcon className="mr-2 h-5 w-5" />
-                  Confirm & Cast Vote
-                </>
-              )}
+            <Button onClick={castVote} disabled={!selectedCandidate || loading} size="lg" className="w-full bg-secondary text-secondary-foreground py-6 text-lg">
+              {loading ? (<><Loader2 className="mr-2 h-5 w-5 animate-spin" />Recording Vote Securely...</>) : (<><VoteIcon className="mr-2 h-5 w-5" />Confirm & Cast Vote</>)}
             </Button>
           </div>
         ) : (
@@ -172,16 +147,12 @@ const Vote = () => {
             </div>
             <h1 className="font-display text-4xl font-bold text-foreground mb-4">Thank You for Voting!</h1>
             <p className="text-muted-foreground text-lg mb-8">Your vote has been securely recorded and cannot be altered or removed.</p>
-
             <div className="card-gradient rounded-2xl p-6 border border-border max-w-lg mx-auto mb-8">
               <h3 className="font-display text-sm font-semibold text-muted-foreground mb-2">Vote Confirmation</h3>
               <p className="text-sm text-foreground/70">Your vote is stored securely. The transaction details are kept confidential and can only be viewed by authorized administrators.</p>
               <p className="text-xs text-muted-foreground mt-3">Your identity is not linked to this transaction publicly.</p>
             </div>
-
-            <Button onClick={() => navigate("/")} variant="outline" size="lg">
-              Return to Home
-            </Button>
+            <Button onClick={() => navigate("/")} variant="outline" size="lg">Return to Home</Button>
           </div>
         )}
       </div>

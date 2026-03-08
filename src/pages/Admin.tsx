@@ -7,8 +7,6 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 
-let currentAdminPassword = "attiya123";
-
 interface Voter {
   id: string;
   cnic: string;
@@ -39,68 +37,63 @@ const Admin = () => {
   const [voters, setVoters] = useState<Voter[]>([]);
   const [votes, setVotes] = useState<VoteRecord[]>([]);
   const [candidates, setCandidates] = useState<CandidateInfo[]>([]);
-  const [activeTab, setActiveTab] = useState<"voters" | "votes" | "results" | "settings">("voters");
+  const [activeTab, setActiveTab] = useState<"voters" | "votes" | "results">("voters");
+  const [adminPassword, setAdminPassword] = useState("");
 
-  const [oldPass, setOldPass] = useState("");
-  const [newPass, setNewPass] = useState("");
-  const [confirmPass, setConfirmPass] = useState("");
+  const handleLogin = async () => {
+    try {
+      const { data, error } = await supabase.functions.invoke("admin-data", {
+        body: { adminPassword: password },
+      });
 
-  const handleLogin = () => {
-    if (password === currentAdminPassword) {
+      if (error) {
+        toast.error("Invalid password. Access denied.");
+        return;
+      }
+
+      if (data?.error) {
+        toast.error("Invalid password. Access denied.");
+        return;
+      }
+
+      setAdminPassword(password);
       setAuthenticated(true);
+      setVoters(data.voters || []);
+      setVotes(data.votes || []);
+      setCandidates(data.candidates || []);
       toast.success("Admin access granted.");
-      loadData();
-    } else {
-      toast.error("Invalid password. Access denied.");
+    } catch {
+      toast.error("Authentication failed. Please try again.");
     }
   };
 
   const loadData = async () => {
-    const { data: v } = await supabase.from("voters").select("*").order("created_at", { ascending: true });
-    if (v) setVoters(v);
-    const { data: vo } = await supabase.from("votes").select("*");
-    if (vo) setVotes(vo);
-    const { data: c } = await supabase.from("candidates").select("*");
-    if (c) setCandidates(c);
+    try {
+      const { data, error } = await supabase.functions.invoke("admin-data", {
+        body: { adminPassword },
+      });
+
+      if (error || data?.error) return;
+
+      setVoters(data.voters || []);
+      setVotes(data.votes || []);
+      setCandidates(data.candidates || []);
+    } catch {
+      // silently fail on refresh
+    }
   };
 
   useEffect(() => {
     if (!authenticated) return;
-    loadData();
-    const channel = supabase
-      .channel("admin-live")
-      .on("postgres_changes", { event: "*", schema: "public", table: "votes" }, () => loadData())
-      .on("postgres_changes", { event: "*", schema: "public", table: "voters" }, () => loadData())
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, [authenticated]);
-
-  const handleChangePassword = () => {
-    if (oldPass !== currentAdminPassword) {
-      toast.error("Previous password is incorrect.");
-      return;
-    }
-    if (newPass.length < 6) {
-      toast.error("New password must be at least 6 characters.");
-      return;
-    }
-    if (newPass !== confirmPass) {
-      toast.error("New passwords do not match.");
-      return;
-    }
-    currentAdminPassword = newPass;
-    setOldPass("");
-    setNewPass("");
-    setConfirmPass("");
-    toast.success("Password changed successfully.");
-  };
+    const interval = setInterval(loadData, 10000); // Poll every 10s
+    return () => clearInterval(interval);
+  }, [authenticated, adminPassword]);
 
   const verifiedCount = voters.filter((v) => v.verification_status === "verified").length;
   const pendingCount = voters.filter((v) => v.verification_status === "pending").length;
   const voterIdToCnic = new Map(voters.map((v) => [v.id, v.cnic]));
   const candidateMap = new Map(candidates.map((c) => [c.id, c.name]));
 
-  // Real vote counts per candidate
   const candidateVoteCounts = candidates.map((c) => ({
     ...c,
     votes: votes.filter((v) => v.candidate_id === c.id).length,
@@ -166,7 +159,7 @@ const Admin = () => {
               <span className="font-display font-bold text-primary-foreground">Secure Voting Admin</span>
             </div>
           </div>
-          <Button variant="outline" size="sm" onClick={() => setAuthenticated(false)} className="border-primary-foreground/20 text-primary-foreground hover:bg-primary-foreground/10">
+          <Button variant="outline" size="sm" onClick={() => { setAuthenticated(false); setAdminPassword(""); }} className="border-primary-foreground/20 text-primary-foreground hover:bg-primary-foreground/10">
             Logout
           </Button>
         </div>
@@ -197,7 +190,6 @@ const Admin = () => {
             { key: "voters", label: "Voter Registry", icon: Users },
             { key: "votes", label: "Vote Records", icon: Vote },
             { key: "results", label: "Candidate Results", icon: BarChart3 },
-            { key: "settings", label: "Settings", icon: KeyRound },
           ] as const).map((t) => (
             <Button
               key={t.key}
@@ -297,7 +289,7 @@ const Admin = () => {
           </div>
         )}
 
-        {/* Candidate Results - real data */}
+        {/* Candidate Results */}
         {activeTab === "results" && (
           <div className="card-gradient rounded-2xl p-8 border border-border">
             <div className="flex items-center gap-2 mb-6">
@@ -343,38 +335,6 @@ const Admin = () => {
                   </div>
                 );
               })}
-            </div>
-          </div>
-        )}
-
-        {/* Settings */}
-        {activeTab === "settings" && (
-          <div className="card-gradient rounded-2xl p-8 border border-border max-w-lg">
-            <div className="flex items-center gap-2 mb-6">
-              <KeyRound className="h-5 w-5 text-secondary" />
-              <h3 className="font-display text-lg font-semibold text-foreground">Change Admin Password</h3>
-            </div>
-            <div className="space-y-4">
-              <div>
-                <Label>Previous Password</Label>
-                <Input type="password" value={oldPass} onChange={(e) => setOldPass(e.target.value)} placeholder="Enter current password" />
-              </div>
-              <div>
-                <Label>New Password</Label>
-                <Input type="password" value={newPass} onChange={(e) => setNewPass(e.target.value)} placeholder="Enter new password" />
-              </div>
-              <div>
-                <Label>Confirm New Password</Label>
-                <Input type="password" value={confirmPass} onChange={(e) => setConfirmPass(e.target.value)} placeholder="Confirm new password" />
-              </div>
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Fingerprint className="h-4 w-4" />
-                <span>Previous password verification required</span>
-              </div>
-              <Button onClick={handleChangePassword} className="w-full bg-primary text-primary-foreground">
-                <KeyRound className="mr-2 h-4 w-4" />
-                Update Password
-              </Button>
             </div>
           </div>
         )}
